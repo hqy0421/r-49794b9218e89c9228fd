@@ -31,7 +31,7 @@ export function RegionMap({ network, route, position, blocked }: {
             stroke={closed ? '#a34731' : '#a1b4a5'} strokeWidth={closed ? 2 : 1.25}
             strokeDasharray={closed ? '3 2' : undefined} strokeLinecap="round" />;
         })}
-        {route?.legs.map(({ arc, fromFraction, toFraction }, index) => {
+        {route?.legs.map(({ arc, fromFraction, toFraction, grade }, index) => {
           const from = network.places.get(arc.edge.from);
           const to = network.places.get(arc.edge.to);
           if (!from || !to) return null;
@@ -40,8 +40,10 @@ export function RegionMap({ network, route, position, blocked }: {
           });
           const start = point(fromFraction);
           const end = point(toFraction);
+          const uncertain = grade.status === 'uncertain';
           return <Line key={index} x1={start.x} y1={start.y} x2={end.x} y2={end.y}
-            stroke="#09664f" strokeWidth={2.7} strokeLinecap="round" />;
+            stroke={uncertain ? '#b9770e' : '#09664f'} strokeWidth={2.7}
+            strokeDasharray={uncertain ? '6 3' : undefined} strokeLinecap="round" />;
         })}
         {places.map(place => (
           <Circle key={place.id} cx={place.x} cy={place.y}

@@ -10,6 +10,23 @@ export type Segment = {
   to: string;
   metres: number;
   slope: number;
+  /**
+   * Symmetric measurement error of `slope` in percentage points: the true
+   * mapped-forward grade is taken to lie in
+   * `[slope - slopeError, slope + slopeError]`. Omit or 0 for an exact survey.
+   */
+  slopeError?: number;
+  /** Explicit mapped-forward measurement interval endpoints (percent). */
+  slopeLow?: number;
+  slopeHigh?: number;
+  /** Accepted aliases for survey imports that name the error differently. */
+  gradeError?: number;
+  slopeUncertainty?: number;
+  gradeTolerance?: number;
+  slopeAccuracy?: number;
+  slopeMin?: number;
+  slopeMax?: number;
+  slopeRange?: { low: number; high: number } | readonly [number, number];
   direction: 'both' | Direction;
   surface: Surface;
   crossing: Crossing;

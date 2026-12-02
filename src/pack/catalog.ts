@@ -36,15 +36,23 @@ const riverside: Region = {
     place('stairs', 'Canal landing', 110, 92),
   ],
   segments: [
-    segment('platform', 'Platform walk', 'station', 'foot', 28, { slope: 2 }),
+    segment('platform', 'Platform walk', 'station', 'foot', 28, { slope: 2, slopeError: 0.5 }),
+    // The ramp is surveyed at the wheelchair uphill limit (6%) with no
+    // reported error: equality is permitted, so it stays confirmed there.
     segment('ramp', 'East ramp', 'foot', 'top', 41, { slope: 6, direction: 'forward' }),
-    segment('library-walk', 'Library walk', 'top', 'library', 40),
-    segment('meadow-walk', 'Meadow walk', 'station', 'meadow', 64, { slope: 3 }),
-    segment('greenway', 'Greenway', 'meadow', 'corner', 53, { surface: 'firm', slope: 2 }),
+    segment('library-walk', 'Library walk', 'top', 'library', 40, { slope: 0, slopeError: 0.5 }),
+    // ±1.5 pp around 3% gives [1.5, 4.5]%: inside the wheelchair limit (6) but
+    // crosses the Gentler uphill limit (4). Reverse it is a 3% downhill reading
+    // with interval [-4.5, -1.5], inside the Gentler downhill limit (5).
+    segment('meadow-walk', 'Meadow walk', 'station', 'meadow', 64, { slope: 3, slopeError: 1.5 }),
+    segment('greenway', 'Greenway', 'meadow', 'corner', 53, { surface: 'firm', slope: 2, slopeError: 1 }),
     segment('crossing', 'Library crossing', 'corner', 'library', 56, { crossing: 'signal' }),
-    segment('market-walk', 'Market link', 'corner', 'market', 34, { slope: 3 }),
-    segment('courtyard', 'Courtyard path', 'top', 'corner', 37, { surface: 'firm', slope: -2 }),
-    segment('canal-path', 'Canal path', 'foot', 'stairs', 74, { surface: 'loose' }),
+    segment('market-walk', 'Market link', 'corner', 'market', 34, { slope: 3, slopeError: 0.5 }),
+    // Mapped grade is -2% (downhill toward Upper landing). With ±2.5 pp the
+    // forward interval [-4.5, 0.5] is confirmed for Gentler, while the reverse
+    // uphill interval [-0.5, 4.5] crosses the 4% uphill limit.
+    segment('courtyard', 'Courtyard path', 'top', 'corner', 37, { surface: 'firm', slope: -2, slopeError: 2.5 }),
+    segment('canal-path', 'Canal path', 'foot', 'stairs', 74, { surface: 'loose', slope: 0, slopeError: 1 }),
     segment('canal-break', 'Canal steps', 'stairs', 'library', 31, { broken: true }),
     segment('market-crossing', 'Market crossing', 'market', 'library', 52, { crossing: 'marked' }),
   ],
@@ -61,10 +69,12 @@ const grove: Region = {
     place('bend', 'Fir bend', 28, 23),
   ],
   segments: [
-    segment('pond-path', 'Pond path', 'entrance', 'pond', 49, { surface: 'firm' }),
-    segment('pond-rise', 'Pond rise', 'pond', 'shelter', 76, { slope: 9 }),
-    segment('fir-walk', 'Fir walk', 'entrance', 'bend', 63, { slope: 3 }),
-    segment('upper-loop', 'Upper loop', 'bend', 'shelter', 79, { slope: 2 }),
+    segment('pond-path', 'Pond path', 'entrance', 'pond', 49, { surface: 'firm', slope: 0, slopeError: 0.5 }),
+    // Even the favorable end of [8.5, 9.5]% is above every profile's uphill
+    // limit (Walking aid allows 8): a confirmed blocked grade.
+    segment('pond-rise', 'Pond rise', 'pond', 'shelter', 76, { slope: 9, slopeError: 0.5 }),
+    segment('fir-walk', 'Fir walk', 'entrance', 'bend', 63, { slope: 3, slopeError: 1.5 }),
+    segment('upper-loop', 'Upper loop', 'bend', 'shelter', 79, { slope: 2, slopeError: 1 }),
   ],
 };
 

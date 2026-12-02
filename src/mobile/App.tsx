@@ -5,9 +5,10 @@ import { RegionSource, type Region } from '../pack/catalog';
 import { InstalledRegions, toNetwork } from '../pack/installed';
 import { FieldLog, forRegion, type Observation } from '../field/observations';
 import { active, profiles } from '../rules/passability';
-import { begin, preview, relocate, resume, type Guidance } from '../journey/session';
-import type { RouteResult } from '../journey/route';
+import { begin, relocate, previewJourney, resumeJourney, type Guidance } from '../journey/session';
+import type { Route, RouteResult } from '../journey/route';
 import { RegionMap } from './RegionMap';
+import { GradeBadge, GradeEvidence, GradeOverview, UncertainRiskCard } from './GradePanels';
 
 const source = new RegionSource();
 const installed = new InstalledRegions(AsyncStorage);
@@ -45,11 +46,14 @@ function RouteDetails({ result, region }: { result: RouteResult; region: Region 
     }[result.cause];
     return <View style={styles.stack}>
       <Text accessibilityLiveRegion="polite" style={styles.warning}>{message}</Text>
-      {result.blocked.map(({ arc, reasons }) => (
-        <Text key={arc.edge.id + '/' + arc.direction} style={styles.body}>
-          {arc.edge.name} toward {region.places.find(place => place.id === arc.to)?.name ?? arc.to}
-          {' · '}{reasons.map(reason => reason.message).join(' ')}
-        </Text>
+      {result.blocked.map(({ arc, reasons, grade }) => (
+        <View key={arc.edge.id + '/' + arc.direction} style={styles.leg}>
+          <Text style={styles.body}>
+            {arc.edge.name} toward {region.places.find(place => place.id === arc.to)?.name ?? arc.to}
+            {' · '}{reasons.map(reason => reason.message).join(' ')}
+          </Text>
+          {grade && <GradeEvidence verdict={grade} />}
+        </View>
       ))}
     </View>;
   }
@@ -57,14 +61,32 @@ function RouteDetails({ result, region }: { result: RouteResult; region: Region 
     <Text accessibilityLiveRegion="polite" style={styles.summary}>
       {result.legs.length ? Math.round(result.metres) + ' m remaining' : 'At the destination'}
     </Text>
-    {result.legs.map(({ arc, metres, fromFraction }, i) => (
+    {result.confidence === 'uncertain' ? (
+      <View style={styles.uncertainBanner}>
+        <GradeBadge status="uncertain" />
+        <Text style={styles.uncertainBannerText}>
+          This route contains {result.risks.length} grade segment
+          {result.risks.length === 1 ? '' : 's'} whose measurement interval crosses a limit.
+          Review the evidence below; the route was adopted explicitly.
+        </Text>
+      </View>
+    ) : (
+      <Text style={styles.confirmedNote}>
+        Confirmed route · every grade measurement interval stays within the selected limits.
+      </Text>
+    )}
+    {result.legs.map(({ arc, metres, fromFraction, grade }, i) => (
       <View key={arc.edge.id + '/' + i} style={styles.leg}>
-        <Text style={styles.label}>{arc.edge.name} · {Math.round(metres)} m</Text>
+        <View style={styles.legHead}>
+          <Text style={styles.label}>{arc.edge.name} · {Math.round(metres)} m</Text>
+          <GradeBadge status={grade.status} />
+        </View>
         <Text style={styles.body}>
           {fromFraction > 0 && fromFraction < 1 ? 'From current position toward ' : 'Toward '}
           {region.places.find(place => place.id === arc.to)?.name ?? arc.to}
-          {' · grade '}{arc.slope}% · {arc.edge.surface}
+          {' · measured grade '}{arc.slope}% · {arc.edge.surface}
         </Text>
+        <GradeEvidence verdict={grade} />
         <Text style={styles.muted}>
           {arc.edge.crossing === 'none' ? 'Path' : arc.edge.crossing === 'signal' ? 'Signal crossing' : 'Marked crossing'}
           {' · survey '}{arc.edge.surveyedOn}
@@ -90,6 +112,7 @@ export default function App() {
   const [edgeId, setEdgeId] = useState('');
   const [note, setNote] = useState('');
   const [windowMinutes, setWindowMinutes] = useState(30);
+  const [uncertainChoice, setUncertainChoice] = useState<'pending' | 'adopted' | 'declined'>('pending');
   const writeInProgress = useRef(false);
 
   const region = regions.find(item => item.id === regionId);
@@ -98,10 +121,25 @@ export default function App() {
   const destinations = region?.places.filter(place => place.destination) ?? [];
   const observations = region ? forRegion(records, region) : [];
   const activeIds = new Set(observations.filter(row => active(row, at)).map(row => row.edgeId));
-  const result = region && network ? (
-    guidance ? resume(region, network, guidance, profile, records, at) :
-      origin && destination ? preview(region, network, origin, destination, profile, records, at) : undefined
+  const journey = region && network ? (
+    guidance ? resumeJourney(region, network, guidance, profile, records, at) :
+      origin && destination ? previewJourney(region, network, origin, destination, profile, records, at) : undefined
   ) : undefined;
+  const confirmedRoute: Route | null = journey?.kind === 'journey' ? journey.confirmed : null;
+  const uncertainRoute: Route | null = journey?.kind === 'journey' ? journey.uncertain : null;
+  const unavailableResult: RouteResult | null = journey?.kind === 'unavailable' ? journey : null;
+  // Route whose details and Start action are active for the current screen.
+  const detailsRoute: Route | null = guidance
+    ? (confirmedRoute ?? uncertainRoute)
+    : confirmedRoute ?? (uncertainChoice === 'adopted' ? uncertainRoute : null);
+  // The map previews the uncertain candidate in amber until the user declines.
+  const mapRoute: Route | undefined = guidance
+    ? (confirmedRoute ?? uncertainRoute ?? undefined)
+    : confirmedRoute ?? (uncertainChoice === 'declined' ? undefined : uncertainRoute ?? undefined);
+
+  function chooseOrigin(next: string) { setOrigin(next); setUncertainChoice('pending'); }
+  function chooseDestination(next: string) { setDestination(next); setUncertainChoice('pending'); }
+  function chooseProfile(next: string) { setProfileId(next); setUncertainChoice('pending'); }
 
   function selectRegion(next?: Region) {
     const places = next?.places.filter(place => place.destination) ?? [];
@@ -111,6 +149,7 @@ export default function App() {
     setEdgeId(next?.segments[0]?.id ?? '');
     setNote('');
     setGuidance(null);
+    setUncertainChoice('pending');
   }
 
   useEffect(() => {
@@ -225,10 +264,10 @@ export default function App() {
           </Text>}
           {region && network && <>
             <Card title={region.name + ' map'}>
-              <RegionMap network={network} route={result?.kind === 'route' ? result : undefined}
+              <RegionMap network={network} route={mapRoute}
                 position={position} blocked={activeIds} />
               <View style={styles.row}>
-                <Text style={styles.muted}>Green route · blue location · dashed closure</Text>
+                <Text style={styles.muted}>Green = confirmed grade · amber dashed = uncertain grade · blue location · dashed red = closure/break</Text>
                 <Text style={styles.muted}>{new Date(at).toISOString().slice(11, 16)} UTC sample time</Text>
               </View>
               <Action label="Advance sample clock by 15 minutes" disabled={busy} onPress={() => setAt(at + 15 * minute)} />
@@ -241,20 +280,53 @@ export default function App() {
                 <Text style={styles.label}>From</Text>
                 <View style={styles.row}>{destinations.map(place =>
                   <Action key={place.id} label={place.name} selected={origin === place.id} disabled={busy}
-                    onPress={() => setOrigin(place.id)} />)}</View>
+                    onPress={() => chooseOrigin(place.id)} />)}</View>
                 <Text style={styles.label}>To</Text>
                 <View style={styles.row}>{destinations.map(place =>
                   <Action key={place.id} label={place.name} selected={destination === place.id} disabled={busy}
-                    onPress={() => setDestination(place.id)} />)}</View>
+                    onPress={() => chooseDestination(place.id)} />)}</View>
               </>}
               <Text style={styles.label}>Access profile</Text>
               <View style={styles.row}>{profiles.map(item =>
                 <Action key={item.id} label={item.label} selected={item.id === profileId} disabled={busy}
-                  onPress={() => setProfileId(item.id)} />)}</View>
-              {result && <RouteDetails result={result} region={region} />}
-              {guidance ? <Action label="End walk" disabled={busy} onPress={() => setGuidance(null)} /> :
-                result?.kind === 'route' && result.legs.length > 0 &&
-                <Action label="Start walk" primary disabled={busy} onPress={() => setGuidance(begin(result))} />}
+                  onPress={() => chooseProfile(item.id)} />)}</View>
+
+              {unavailableResult && <RouteDetails result={unavailableResult} region={region} />}
+
+              {guidance && detailsRoute && <RouteDetails result={detailsRoute} region={region} />}
+
+              {!guidance && confirmedRoute && <RouteDetails result={confirmedRoute} region={region} />}
+
+              {!guidance && !confirmedRoute && uncertainRoute && uncertainChoice === 'pending' && (
+                <UncertainRiskCard route={uncertainRoute} region={region} busy={busy}
+                  onAdopt={() => setUncertainChoice('adopted')}
+                  onDecline={() => setUncertainChoice('declined')} />
+              )}
+              {!guidance && !confirmedRoute && uncertainRoute && uncertainChoice === 'adopted' && (
+                <View style={styles.stack}>
+                  <RouteDetails result={uncertainRoute} region={region} />
+                  <Text style={styles.adoptedNote}>Uncertain route adopted — the grade risk is accepted for this walk.</Text>
+                </View>
+              )}
+              {!guidance && !confirmedRoute && uncertainRoute && uncertainChoice === 'declined' && (
+                <View style={styles.declinedBox}>
+                  <Text accessibilityLiveRegion="polite" style={styles.declinedText}>
+                    No route is fully confirmed for these settings. The uncertain route was not adopted.
+                  </Text>
+                  <Action label="Review uncertain route" disabled={busy} onPress={() => setUncertainChoice('pending')} />
+                </View>
+              )}
+
+              {guidance ? <Action label="End walk" disabled={busy} onPress={() => {
+                setGuidance(null);
+                setUncertainChoice('pending');
+              }} /> :
+                detailsRoute && detailsRoute.legs.length > 0 &&
+                <Action label={detailsRoute.confidence === 'uncertain' ? 'Start walk with uncertain grades' : 'Start walk'}
+                  primary disabled={busy} onPress={() => setGuidance(begin(detailsRoute))} />}
+            </Card>
+            <Card title={'Grade confidence · ' + profile.label}>
+              <GradeOverview network={network} profile={profile} />
             </Card>
             {guidance && <Card title="Location samples">
               <Text style={styles.body}>Select a junction or a measured point on a segment. Routing starts from the projected position.</Text>
@@ -331,6 +403,14 @@ const styles = StyleSheet.create({
   summary: { fontSize: 17, fontWeight: '800', color: '#165440' },
   warning: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: '#863a29' },
   leg: { borderTopWidth: 1, borderColor: '#dbe4d9', paddingVertical: 8, gap: 3 },
+  legHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  confirmedNote: { fontSize: 13.5, lineHeight: 19, fontWeight: '700', color: '#1b5d47' },
+  uncertainBanner: { flexDirection: 'row', alignItems: 'center', gap: 8,
+    backgroundColor: '#f8ecd0', borderColor: '#e0c07a', borderWidth: 1, borderRadius: 10, padding: 9 },
+  uncertainBannerText: { flex: 1, fontSize: 13.5, lineHeight: 19, fontWeight: '700', color: '#7c4d05' },
+  adoptedNote: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: '#7c4d05' },
+  declinedBox: { gap: 8, borderWidth: 1, borderColor: '#dbe4d9', borderRadius: 12, padding: 12, backgroundColor: '#f4f6ef' },
+  declinedText: { fontSize: 14, lineHeight: 20, color: '#253c32' },
   input: { padding: 10, borderColor: '#aebfb3', borderWidth: 1, borderRadius: 10,
     color: '#253c32', minHeight: 44, fontSize: 15 },
 });

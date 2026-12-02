@@ -15,6 +15,24 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+function validGradeError(value: unknown): boolean {
+  return value === undefined || (finite(value) && value >= 0 && value <= 100);
+}
+
+function validSlopeRange(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (Array.isArray(value)) {
+    return value.length === 2 && finite(value[0]) && finite(value[1]) && value[0]! <= value[1]!;
+  }
+  if (typeof value === 'object' && value !== null) {
+    const range = value as { low?: unknown; high?: unknown };
+    return (range.low === undefined || finite(range.low)) &&
+      (range.high === undefined || finite(range.high)) &&
+      (range.low === undefined || range.high === undefined || range.low <= range.high);
+  }
+  return false;
+}
+
 function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
@@ -48,6 +66,14 @@ export function validateRegion(raw: unknown): Region {
         !from || !to || from.id === to.id || (from.x === to.x && from.y === to.y) ||
         !finite(edge.metres) || edge.metres <= 0 ||
         !finite(edge.slope) || Math.abs(edge.slope) > 100 ||
+        !validGradeError(edge.slopeError) || !validGradeError(edge.gradeError) ||
+        !validGradeError(edge.slopeUncertainty) || !validGradeError(edge.gradeTolerance) ||
+        !validGradeError(edge.slopeAccuracy) ||
+        !(edge.slopeLow === undefined || finite(edge.slopeLow)) ||
+        !(edge.slopeHigh === undefined || finite(edge.slopeHigh)) ||
+        !(edge.slopeMin === undefined || finite(edge.slopeMin)) ||
+        !(edge.slopeMax === undefined || finite(edge.slopeMax)) ||
+        !validSlopeRange(edge.slopeRange) ||
         !['both', 'forward', 'reverse'].includes(edge.direction) ||
         !['none', 'marked', 'signal'].includes(edge.crossing) ||
         !['paved', 'firm', 'loose'].includes(edge.surface) ||
